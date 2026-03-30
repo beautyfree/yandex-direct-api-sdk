@@ -30,6 +30,10 @@ It provides:
 npm install yandex-direct-api-sdk
 ```
 
+## Examples (from the repository)
+
+Runnable samples live under [`examples/`](./examples/): `campaigns-basic`, `reports-basic`, `agency-basic`. Each has its own `package.json` and links the SDK with `file:../..` — run `bun run build` at the repo root first, then `bun install` inside an example folder.
+
 ## Quick Start
 
 ```ts
@@ -40,6 +44,7 @@ const client = new YandexDirectClient({
   language: 'en', // optional, default: 'en'
   // clientLogin: 'agency-client-login', // optional (for agency calls)
   // useOperatorUnits: true,             // optional
+  // apiVersion: 'v501',                 // optional for endpoints documented on v501
   // sandbox: true,                      // optional
 });
 
@@ -65,8 +70,56 @@ console.log(response.result.Campaigns);
 - `acceptGzip` (optional): set `Accept-Encoding: gzip` on requests.
 - `extraHeaders` (optional): additional headers (cannot override auth, content type, language, agency headers, or `Payment-Token`).
 - `sandbox` (optional): use sandbox endpoint.
+- `apiVersion` (optional): JSON API version path (`'v5'` default, `'v501'` for endpoints documented on v501).
 - `fetch` (optional): custom fetch implementation (useful for tests).
 - `maxRetries` / `retryDelayMs` (optional): retry retriable API/HTTP/network failures.
+
+## Recipes
+
+### Campaigns only
+
+```ts
+const { result } = await client.campaigns.get({
+  SelectionCriteria: { Ids: [123456789] },
+  FieldNames: ['Id', 'Name', 'State', 'Status'],
+});
+console.log(result.Campaigns);
+```
+
+### Agency (client login + agency APIs)
+
+Use the advertiser login in config, then call agency-scoped services as documented by Yandex.
+
+```ts
+const agencyClient = new YandexDirectClient({
+  token: process.env.YANDEX_DIRECT_TOKEN!,
+  clientLogin: 'advertiser-login', // sub-client under the agency token
+});
+
+const clients = await agencyClient.agencyclients.get({
+  SelectionCriteria: {},
+  FieldNames: ['Login', 'CountryId'] as const,
+});
+
+const report = await agencyClient.reports.getReport(
+  {
+    SelectionCriteria: {
+      Filter: [{ Field: 'CampaignId', Operator: 'IN', Values: ['10002'] }],
+    },
+    FieldNames: ['Date', 'CampaignId', 'Clicks', 'Cost'] as const,
+    ReportName: 'Agency stats',
+    ReportType: 'CAMPAIGN_PERFORMANCE_REPORT',
+    DateRangeType: 'LAST_7_DAYS',
+    Format: 'TSV',
+    IncludeVAT: 'YES',
+  },
+  { processingMode: 'auto' },
+);
+```
+
+### Reports only (statistics TSV)
+
+If the rest of your stack talks to Direct elsewhere, you can still use this SDK **only** for `reports` — instantiate `YandexDirectClient` and call `client.reports.requestReport` / `getReport` with the same config (`token`, `sandbox`, `clientLogin`, `apiVersion` as needed).
 
 ## Reports (statistics)
 
@@ -97,6 +150,41 @@ Notes:
 - `returnMoneyInMicros` request option follows Yandex semantics:
   - `false` -> sends header `returnMoneyInMicros: false`
   - `true`/`undefined` -> does not send this header (default API behavior, values in micros)
+
+Offline / queue flow example:
+
+```ts
+const pendingOrReport = await client.reports.requestReport(
+  {
+    SelectionCriteria: {
+      Filter: [{ Field: 'CampaignId', Operator: 'IN', Values: ['10002'] }],
+    },
+    FieldNames: ['Date', 'CampaignId', 'Clicks'] as const,
+    ReportName: 'Queued report',
+    ReportType: 'CAMPAIGN_PERFORMANCE_REPORT',
+    DateRangeType: 'AUTO',
+    Format: 'TSV',
+    IncludeVAT: 'YES',
+  },
+  { processingMode: 'offline' },
+);
+
+if ('status' in pendingOrReport) {
+  // 201/202: queued or still generating
+  // retryInSeconds is recommended polling interval from API (if provided)
+  console.log(pendingOrReport.status, pendingOrReport.retryInSeconds);
+}
+```
+
+The convenience helper `client.reports.getReport(...)` already polls automatically
+for 201/202 responses and uses `retryIn` when available.
+
+Validation note:
+- The backend is the source of truth for Reports validation and incompatibilities.
+- The SDK focuses on typing and transport behavior; server-side errors are surfaced as `YandexDirectApiError`.
+
+Typing note:
+- `FieldNames`, `SelectionCriteria.Filter[].Field`, and `OrderBy[].Field` are constrained by `ReportType` (from Yandex `fields-list`). The mapping is generated into `src/types/reports-field-mappings.generated.ts`. After updating `api-docs/.../fields-list.md`, run `bun run generate:report-fields` and commit the regenerated file.
 
 ## Error Handling
 
@@ -153,36 +241,38 @@ const apiValue = toMicros(12.34);  // 12340000
 const human = fromMicros(apiValue); // 12.34
 ```
 
-## Available Services
+## Client ↔ JSON service (cheat sheet)
 
-The client exposes typed services for:
+Each property maps to `POST https://api.direct.yandex.com/json/v5/{service}` (or sandbox / `v501` when configured):
 
-- `adGroups`
-- `campaigns`
-- `strategies`
-- `negativeKeywordSharedSets`
-- `retargetingLists`
-- `sitelinks`
-- `leads`
-- `keywords`
-- `turbopages`
-- `dictionaries`
-- `businesses`
-- `changes`
-- `clients`
-- `creatives`
-- `feeds`
-- `adImages`
-- `keywordbids`
-- `bids`
-- `bidmodifiers`
-- `advideos`
-- `adExtensions`
-- `agencyclients`
-- `audiencetargets`
-- `ads`
-- `reports`
-- `keywordsresearch`
+| `YandexDirectClient` property | JSON `service` segment |
+|-------------------------------|-------------------------|
+| `adGroups` | `adgroups` |
+| `ads` | `ads` |
+| `adImages` | `adimages` |
+| `advideos` | `advideos` |
+| `adExtensions` | `adextensions` |
+| `agencyclients` | `agencyclients` |
+| `audiencetargets` | `audiencetargets` |
+| `bidmodifiers` | `bidmodifiers` |
+| `bids` | `bids` |
+| `businesses` | `businesses` |
+| `campaigns` | `campaigns` |
+| `changes` | `changes` |
+| `clients` | `clients` |
+| `creatives` | `creatives` |
+| `dictionaries` | `dictionaries` |
+| `feeds` | `feeds` |
+| `keywords` | `keywords` |
+| `keywordbids` | `keywordbids` |
+| `keywordsresearch` | `keywordsresearch` |
+| `leads` | `leads` |
+| `negativeKeywordSharedSets` | `negativekeywordsharedsets` |
+| `reports` | `reports` |
+| `retargetingLists` | `retargetinglists` |
+| `sitelinks` | `sitelinks` |
+| `strategies` | `strategies` |
+| `turbopages` | `turbopages` |
 
 ## Development
 
@@ -191,7 +281,10 @@ bun install
 bun run typecheck
 bun test
 bun run build
+# Regenerate Reports field unions from api-docs (optional; commit the output)
+bun run generate:report-fields
 ```
 
-CI (GitHub Actions) runs `typecheck`, `test`, and `build` on pushes and pull requests to `main` / `master`.
+- **CI:** GitHub Actions runs `typecheck`, `test`, and `build` on pushes and pull requests to `main` / `master`. You can also run the workflow manually (**Actions → CI → Run workflow**).
+- **Contributing / doc updates:** see [CONTRIBUTING.md](./CONTRIBUTING.md).
 

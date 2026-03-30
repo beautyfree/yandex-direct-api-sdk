@@ -1,9 +1,10 @@
 import type { HttpTransport } from '../http';
 import { YandexDirectApiError } from '../errors';
 import type {
+  ReportsFieldName,
   ReportsPendingResult,
   ReportsReportDefinition,
-  ReportsRequestOptions,
+  ReportsRequestOptionsFor,
   ReportsRequestResult,
   ReportsTsvReportResult,
   ReportsProcessingMode,
@@ -15,92 +16,10 @@ export class ReportsService {
 
   constructor(private readonly http: HttpTransport) {}
 
-  private validateDefinition<FieldNames extends readonly string[]>(
-    definition: ReportsReportDefinition<FieldNames>,
-  ): void {
-    if (!Array.isArray(definition.FieldNames) || definition.FieldNames.length === 0) {
-      throw new YandexDirectApiError(
-        'Invalid reports request',
-        400,
-        'FieldNames must contain at least one field.',
-        '',
-      );
-    }
-
-    if (!definition.ReportName || definition.ReportName.trim().length === 0) {
-      throw new YandexDirectApiError(
-        'Invalid reports request',
-        400,
-        'ReportName must be a non-empty string.',
-        '',
-      );
-    }
-
-    const isCustomDate = definition.DateRangeType === 'CUSTOM_DATE';
-    const selection = definition.SelectionCriteria as {
-      DateFrom?: string;
-      DateTo?: string;
-      Filter?: Array<{ Field: string }>;
-    };
-
-    const hasDateFrom = selection.DateFrom !== undefined;
-    const hasDateTo = selection.DateTo !== undefined;
-
-    if (isCustomDate) {
-      if (!hasDateFrom || !hasDateTo) {
-        throw new YandexDirectApiError(
-          'Invalid reports request',
-          400,
-          'DateFrom and DateTo are required when DateRangeType is CUSTOM_DATE.',
-          '',
-        );
-      }
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(selection.DateFrom!) || !/^\d{4}-\d{2}-\d{2}$/.test(selection.DateTo!)) {
-        throw new YandexDirectApiError(
-          'Invalid reports request',
-          400,
-          'DateFrom and DateTo must be in YYYY-MM-DD format.',
-          '',
-        );
-      }
-      if (selection.DateFrom! > selection.DateTo!) {
-        throw new YandexDirectApiError(
-          'Invalid reports request',
-          400,
-          'DateFrom must be less than or equal to DateTo.',
-          '',
-        );
-      }
-    } else if (hasDateFrom || hasDateTo) {
-      throw new YandexDirectApiError(
-        'Invalid reports request',
-        400,
-        'DateFrom and DateTo are only allowed when DateRangeType is CUSTOM_DATE.',
-        '',
-      );
-    }
-
-    const filterItems = selection.Filter ?? [];
-    const seenFields = new Set<string>();
-    for (const item of filterItems) {
-      const key = item.Field;
-      if (seenFields.has(key)) {
-        throw new YandexDirectApiError(
-          'Invalid reports request',
-          400,
-          `Filter field "${key}" is duplicated. Each field can be used only once.`,
-          '',
-        );
-      }
-      seenFields.add(key);
-    }
-  }
-
-  async requestReport<FieldNames extends readonly string[]>(
-    definition: ReportsReportDefinition<FieldNames>,
-    options?: ReportsRequestOptions,
-  ): Promise<ReportsRequestResult<FieldNames>> {
-    this.validateDefinition(definition);
+  async requestReport<TDefinition extends ReportsReportDefinition<readonly ReportsFieldName[]>>(
+    definition: TDefinition,
+    options?: ReportsRequestOptionsFor<TDefinition>,
+  ): Promise<ReportsRequestResult<TDefinition['FieldNames']>> {
     const processingMode: ReportsProcessingMode = options?.processingMode ?? 'auto';
 
     const headers: Record<string, string> = {
@@ -128,7 +47,7 @@ export class ReportsService {
         skipReportHeader: options?.skipReportHeader,
         skipColumnHeader: options?.skipColumnHeader,
         skipReportSummary: options?.skipReportSummary,
-      }) as ReportsTsvReportResult<FieldNames>;
+      }) as ReportsTsvReportResult<TDefinition['FieldNames']>;
     }
 
     if (response.status === 201 || response.status === 202) {
@@ -152,10 +71,12 @@ export class ReportsService {
     );
   }
 
-  async getReport<FieldNames extends readonly string[]>(
-    definition: ReportsReportDefinition<FieldNames>,
-    options?: Omit<ReportsRequestOptions, 'processingMode'> & { processingMode?: ReportsProcessingMode },
-  ): Promise<ReportsTsvReportResult<FieldNames>> {
+  async getReport<TDefinition extends ReportsReportDefinition<readonly ReportsFieldName[]>>(
+    definition: TDefinition,
+    options?: Omit<ReportsRequestOptionsFor<TDefinition>, 'processingMode'> & {
+      processingMode?: ReportsRequestOptionsFor<TDefinition>['processingMode'];
+    },
+  ): Promise<ReportsTsvReportResult<TDefinition['FieldNames']>> {
     const maxPollAttempts = options?.maxPollAttempts ?? 20;
     let remainingPollAttempts = maxPollAttempts;
 

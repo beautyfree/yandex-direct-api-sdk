@@ -23,6 +23,8 @@ export interface YandexDirectConfig {
   extraHeaders?: Record<string, string>;
   /** Use sandbox environment */
   sandbox?: boolean;
+  /** JSON API version path segment (default: `v5`) */
+  apiVersion?: 'v5' | 'v501';
   /** Custom fetch implementation (for testing) */
   fetch?: typeof globalThis.fetch;
   /** Number of retry attempts for retriable failures (default: 0) */
@@ -75,8 +77,8 @@ export interface ApiErrorBody {
   error_detail: string;
 }
 
-const PRODUCTION_BASE_URL = 'https://api.direct.yandex.com/json/v5';
-const SANDBOX_BASE_URL = 'https://api-sandbox.direct.yandex.com/json/v5';
+const PRODUCTION_BASE_URL = 'https://api.direct.yandex.com/json';
+const SANDBOX_BASE_URL = 'https://api-sandbox.direct.yandex.com/json';
 
 /**
  * Request header names always owned by the transport (case-insensitive).
@@ -99,7 +101,9 @@ export class HttpTransport {
   private readonly retryDelayMs: number;
 
   constructor(config: YandexDirectConfig) {
-    this.baseUrl = config.sandbox ? SANDBOX_BASE_URL : PRODUCTION_BASE_URL;
+    const apiVersion = config.apiVersion ?? 'v5';
+    const apiHost = config.sandbox ? SANDBOX_BASE_URL : PRODUCTION_BASE_URL;
+    this.baseUrl = `${apiHost}/${apiVersion}`;
     this.fetchFn = config.fetch ?? globalThis.fetch.bind(globalThis);
     this.maxRetries = Math.max(0, config.maxRetries ?? 0);
     this.retryDelayMs = Math.max(0, config.retryDelayMs ?? 300);

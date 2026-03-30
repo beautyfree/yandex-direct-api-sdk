@@ -1,0 +1,17 @@
+{
+  "name": "example-agency-basic",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Agency clientLogin + agencyclients.get example",
+  "scripts": {
+    "start": "bun run ./index.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "yandex-direct-api-sdk": "file:../.."
+  },
+  "devDependencies": {
+    "typescript": "^5.5.0"
+  }
+}

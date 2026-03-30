@@ -24,6 +24,7 @@
     "dev": "tsup --watch",
     "test": "bun test",
     "typecheck": "tsc --noEmit",
+    "generate:report-fields": "bun scripts/generate-reports-field-mappings.ts",
     "prepublishOnly": "bun run build"
   },
   "devDependencies": {

@@ -1,0 +1,17 @@
+{
+  "name": "example-reports-basic",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Reports (TSV) example for Yandex Direct API SDK",
+  "scripts": {
+    "start": "bun run ./index.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "yandex-direct-api-sdk": "file:../.."
+  },
+  "devDependencies": {
+    "typescript": "^5.5.0"
+  }
+}

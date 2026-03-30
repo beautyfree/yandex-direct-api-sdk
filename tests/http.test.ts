@@ -15,6 +15,50 @@ function makeResponse(body: unknown, init?: ResponseInit): Response {
 }
 
 describe('HttpTransport runtime behavior', () => {
+  test('uses v5 JSON endpoint by default', async () => {
+    let calledUrl = '';
+    const fetchMock = (async (url: RequestInfo | URL) => {
+      calledUrl = String(url);
+      return makeResponse({ result: { ok: true } });
+    }) as typeof globalThis.fetch;
+
+    const transport = new HttpTransport({ token: 'token', fetch: fetchMock });
+    await transport.request<{ ok: boolean }>('ads', { method: 'get' });
+
+    expect(calledUrl).toBe('https://api.direct.yandex.com/json/v5/ads');
+  });
+
+  test('uses configured v501 JSON endpoint', async () => {
+    let calledUrl = '';
+    const fetchMock = (async (url: RequestInfo | URL) => {
+      calledUrl = String(url);
+      return makeResponse({ result: { ok: true } });
+    }) as typeof globalThis.fetch;
+
+    const transport = new HttpTransport({ token: 'token', fetch: fetchMock, apiVersion: 'v501' });
+    await transport.request<{ ok: boolean }>('ads', { method: 'get' });
+
+    expect(calledUrl).toBe('https://api.direct.yandex.com/json/v501/ads');
+  });
+
+  test('uses sandbox host with configured v501 endpoint', async () => {
+    let calledUrl = '';
+    const fetchMock = (async (url: RequestInfo | URL) => {
+      calledUrl = String(url);
+      return makeResponse({ result: { ok: true } });
+    }) as typeof globalThis.fetch;
+
+    const transport = new HttpTransport({
+      token: 'token',
+      fetch: fetchMock,
+      sandbox: true,
+      apiVersion: 'v501',
+    });
+    await transport.request<{ ok: boolean }>('reports', { method: 'get' });
+
+    expect(calledUrl).toBe('https://api-sandbox.direct.yandex.com/json/v501/reports');
+  });
+
   test('retries retriable API error and then succeeds', async () => {
     let calls = 0;
     const fetchMock = (async (..._args: Parameters<typeof globalThis.fetch>) => {
